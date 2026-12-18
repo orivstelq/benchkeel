@@ -9,7 +9,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"syscall"
 
 	"github.com/orivstelq/benchkeel"
@@ -18,7 +20,7 @@ import (
 //go:embed report.html
 var template []byte
 
-const usage = "Usage: benchkeel measure [flags] COMMAND [ARG...] | benchkeel compare [flags] BASELINE CANDIDATE"
+const usage = "Usage: benchkeel measure [flags] COMMAND [ARG...] | benchkeel list BASELINE CANDIDATE | benchkeel compare [flags] BASELINE CANDIDATE"
 
 func main() {
 	status, err := run(context.Background(), os.Args[1:], os.Stdout, os.Stderr)
@@ -46,10 +48,23 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) (int, error)
 		return code(err)
 	case "measure":
 		return code(measure(ctx, args[1:], out, stderr))
+	case "list":
+		if len(args) != 3 {
+			return 2, errors.New("list requires baseline and candidate runs")
+		}
+		before, err := parseFile(args[1], benchkeel.DecodeRun)
+		if err != nil {
+			return 2, fmt.Errorf("baseline: %w", err)
+		}
+		after, err := parseFile(args[2], benchkeel.DecodeRun)
+		if err != nil {
+			return 2, fmt.Errorf("candidate: %w", err)
+		}
+		return code(listBenchmarks(out, before, after))
 	case "compare":
 		return compare(args[1:], out, stderr)
 	default:
-		return 2, errors.New("expected measure or compare")
+		return 2, errors.New("expected measure, list or compare")
 	}
 }
 
@@ -153,4 +168,26 @@ func html(out io.Writer, report benchkeel.Comparison) error {
 		}
 	}
 	return nil
+}
+
+// Include one-sided identities so missing or renamed benchmarks are visible.
+func listBenchmarks(out io.Writer, before, after benchkeel.Run) error {
+	type row struct {
+		Benchmark string `json:"benchmark"`
+		Baseline  int    `json:"baseline_samples"`
+		Candidate int    `json:"candidate_samples"`
+	}
+	names := make(map[string]bool)
+	for _, run := range []benchkeel.Run{before, after} {
+		for name := range run.Latency {
+			names[name] = true
+		}
+	}
+	rows := make([]row, 0, len(names))
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		rows = append(rows, row{name, len(before.Latency[name]), len(after.Latency[name])})
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(rows)
 }

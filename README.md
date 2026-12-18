@@ -9,6 +9,7 @@ a source checkout.
 
 ```sh
 GOPROXY=off go install ./cmd/benchkeel
+benchkeel list old.txt new.txt
 benchkeel compare old.txt new.txt
 benchkeel compare -format html -baseline-profile old.pb.gz -candidate-profile new.pb.gz old.txt new.txt > comparison.html
 ```
@@ -16,7 +17,10 @@ benchkeel compare -format html -baseline-profile old.pb.gz -candidate-profile ne
 A benchmark file can contain ordinary Go benchmark output or the JSON produced
 by `benchkeel measure`. Select a benchmark by its exact name with `-bench`
 when the two files share multiple benchmarks. Variants with a different CPU
-suffix or sub-benchmark name are separate identities.
+suffix or sub-benchmark name are separate identities. Use `list` to see the
+sorted union of identities and sample counts as JSON. Zero means that side
+has no observations. Choose a name present on both sides for `compare`.
+Listing does not test environment compatibility or statistical significance.
 
 ```sh
 benchkeel measure -samples 7 -warmup 1 -workload index-100k -go-version "$(go env GOVERSION)" -label baseline \
